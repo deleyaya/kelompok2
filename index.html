@@ -48,6 +48,7 @@ h4{margin:14px 0 4px}.profil .par{white-space:pre-wrap}.galeri{display:flex;flex
 .indeks a,.indeks button{display:flex;gap:10px;text-align:left;padding:14px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;text-decoration:none}
 .indeks button.aktif{background:var(--acc);color:#fff;font-weight:800}
 .indeks b{color:var(--acc)}.indeks small{display:block;opacity:.7}
+.st th{width:30%;font-weight:600;overflow-wrap:anywhere}.st .jalur{width:45%}.st .jalur i{display:block;height:12px;background:var(--acc);border-radius:6px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.st .nilai{white-space:nowrap;text-align:right}
 </style>
 </head>
 <body>
@@ -810,6 +811,34 @@ function tampilLaporan(){
   $("app").innerHTML="<h2>Laporan Kelompok</h2>"+M.slice(0,4).map(([key,judul,cols],no)=>kotakTema(key,judul,cols,no,kepala,true)).join("");
   pasangTema();
 }
+// halaman statistik: grafik dibuat sebagai tabel agar ikut tercetak ke PDF
+function grafik(judul,data,satuan){
+  const max=Math.max(1,...data.map(x=>x[1]));
+  return `<div class="box"><h3>${judul}</h3>${data.some(x=>x[1])?`<table class="st">${data.map(([n,v])=>`<tr><th>${esc(n)}</th><td class="jalur"><i style="width:${Math.max(0,v)/max*100}%"></i></td><td class="nilai">${satuan==="Rp"?"Rp"+num(v):num(v)+" "+satuan}</td></tr>`).join("")}</table>`:"<p>Belum ada data.</p>"}</div>`;
+}
+const BULAN=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+function perBulan(baris,nilai){
+  const G=new Map();
+  baris.forEach(x=>{const v=nilai(x);if(!v)return;const k=iso(x.tgl).slice(0,7);G.set(k,(G.get(k)||0)+v)});
+  return[...G].sort((a,b)=>(a[0]||"9").localeCompare(b[0]||"9")).map(([k,v])=>[k?BULAN[+k.slice(5)-1]+" "+k.slice(0,4):"Tanpa tanggal",v]);
+}
+function tampilStatistik(){
+  const{kom,anggota,kelompok}=dataRekap(),p=panen(),{baris,awal}=dataKas(),setor=dataSetoran(),pj=dataPinjam();
+  const arah=j=>baris.filter(x=>x.jenis===j),saldo=awal+jml(arah("Masuk"),"n")-jml(arah("Keluar"),"n");
+  const orangnya=Math.max(namaAnggota().size,0,...dariKobo("anggota").map(r=>cari(r,/^jumlah anggota/i)));
+  const angka4=[["Anggota",num(orangnya)+" orang"],["Total produksi",num(jumlah(p,"kg"))+" kg"],["Nilai produksi","Rp"+num(jumlah(p,"nilai"))],["Saldo kas","Rp"+num(saldo)]];
+  $("app").innerHTML=`<h2>Statistik ${esc(namaG(d,store.aktif))}</h2><div class="grid">${angka4.map(([a,b])=>`<div class="box">${a}<strong>${b}</strong></div>`).join("")}</div>`
+    +grafik("Produksi per komoditas",kom.map(x=>[x.n,x.kg]),"kg")
+    +grafik("Produksi per bulan",perBulan(p,x=>x.kg),"kg")
+    +grafik("Nilai produksi per bulan",perBulan(p,x=>x.nilai),"Rp")
+    +grafik("Produksi per anggota (10 teratas)",anggota.filter(x=>x.kg).slice(0,10).map(x=>[x.n,x.kg]),"kg")
+    +grafik("Kas masuk per bulan",perBulan(arah("Masuk"),x=>x.n),"Rp")
+    +grafik("Kas keluar per bulan",perBulan(arah("Keluar"),x=>x.n),"Rp")
+    +grafik("Setoran anggota per jenis",Object.entries(NAMA_SETORAN).map(([k,n])=>[n,jml(setor.filter(x=>x.gol===k),"n")]),"Rp")
+    +grafik("Pinjaman dan angsuran",[["Pinjaman",jml(pj,"pinjam")],["Angsuran",jml(pj,"angsur")]],"Rp")
+    +grafik("Perbandingan produksi antar Pokdakan",kelompok.map(x=>[x.n,x.kg]),"kg")
+    +grafik("Jumlah isian per bagian",M.filter(x=>x[2]).map(([k,t,c])=>[t,rekaman(k,c).length]),"data");
+}
 const DUA=[["profil","Profil Kelompok"],["laporan","Laporan Kelompok"]];
 function show(){
   const ada=daftarG();if(!ada.some(x=>x[1]===store.aktif))store.aktif=ada[0][1];
@@ -817,15 +846,16 @@ function show(){
   $("pilih").innerHTML=daftarG().map(([g,i])=>`<option value="${i}">${esc(namaG(g,i))}</option>`).join("");
   $("pilih").value=store.aktif;$("nama").value=d.nama||"";
   const h=location.hash.slice(1),m=M.find(x=>x[0]===h);
-  const menu=a=>a.map(x=>`<a href="#${x[0]}" class="${x[0]===(m?h:h==="ringkasan"?"ringkasan":"indeks")?"on":""}">${x[1]}</a>`).join("");
-  $("nav").innerHTML=`<div>${menu([["indeks","Indeks"],["ringkasan","Pemaparan"]])}</div><b>Data dasar</b><div>${DUA.map(([k,t])=>`<a href="#${k}" class="${h===k?"on":""}">${t}</a>`).join("")}</div>${h==="laporan"||(m&&M.indexOf(m)<4)?`<div>${menu(M.slice(0,4))}</div>`:""}<b>Tugas individual</b><div>${menu(M.slice(4))}</div>`;
+  const menu=a=>a.map(x=>`<a href="#${x[0]}" class="${x[0]===(m||h==="ringkasan"||h==="statistik"?h:"indeks")?"on":""}">${x[1]}</a>`).join("");
+  $("nav").innerHTML=`<div>${menu([["indeks","Indeks"],["ringkasan","Pemaparan"],["statistik","Statistik"]])}</div><b>Data dasar</b><div>${DUA.map(([k,t])=>`<a href="#${k}" class="${h===k?"on":""}">${t}</a>`).join("")}</div>${h==="laporan"||(m&&M.indexOf(m)<4)?`<div>${menu(M.slice(0,4))}</div>`:""}<b>Tugas individual</b><div>${menu(M.slice(4))}</div>`;
   const dasar=h==="profil"||h==="laporan";
   $("nav").hidden=!m&&h!=="ringkasan"&&!dasar;
+  if(h==="statistik"){$("nav").hidden=false;return tampilStatistik()}
   if(h==="profil")return tampilProfil();
   if(h==="laporan")return tampilLaporan();
   if($("nav").hidden){
     const kartu=(a,b)=>`<div class="indeks">${M.slice(a,b).map(([key,judul,cols],i)=>`<a href="#${key}"><b>${a+i+1}</b><span>${judul}<small>${cols?d[key].length+dariKobo(key).length+" data":d[key].trim()||dariKobo(key).length?"sudah diisi":"belum diisi"}</small></span></a>`).join("")}</div>`;
-    $("app").innerHTML=`<h2>Daftar Pokdakan</h2><div class="indeks">${daftarG().map(([g,i])=>`<button data-g="${i}" class="${i===store.aktif?"aktif":""}">${esc(namaG(g,i))}</button>`).join("")}</div><p><a class="tautan" href="#ringkasan">Paparkan ${esc(namaG(d,store.aktif))}</a></p><h2>Data dasar</h2><div class="indeks">${DUA.map(([k,t],i)=>`<a href="#${k}"><b>${i?"B":"A"}</b><span>${t}<small>${i?"sejarah, data dasar, anggota, komoditas":"sampul profil"}</small></span></a>`).join("")}</div><h2>Tugas individual</h2>${kartu(4,M.length)}`;
+    $("app").innerHTML=`<h2>Daftar Pokdakan</h2><div class="indeks">${daftarG().map(([g,i])=>`<button data-g="${i}" class="${i===store.aktif?"aktif":""}">${esc(namaG(g,i))}</button>`).join("")}</div><p><a class="tautan" href="#ringkasan">Paparkan ${esc(namaG(d,store.aktif))}</a> <a class="tautan" href="#statistik">Lihat statistik</a></p><h2>Data dasar</h2><div class="indeks">${DUA.map(([k,t],i)=>`<a href="#${k}"><b>${i?"B":"A"}</b><span>${t}<small>${i?"sejarah, data dasar, anggota, komoditas":"sampul profil"}</small></span></a>`).join("")}</div><h2>Tugas individual</h2>${kartu(4,M.length)}`;
     $("app").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{store.aktif=+b.dataset.g;save();show()});
     return;
   }
